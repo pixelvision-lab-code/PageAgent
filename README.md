@@ -6,16 +6,21 @@ Protocol.
 
 ## Load
 
-The packaged build lives in `dist/` (recreate it with `node build.mjs [--crx]`):
+There is no build step. The extension is plain JavaScript and the repository
+root **is** the extension:
+
+`chrome://extensions` → Developer mode → **Load unpacked** → pick the folder you
+cloned. That is the whole install. After editing a file, press the reload button
+on the extension card (and reload the page for `content/page.js` changes).
+
+Packaging is optional — you only need it to publish to the Chrome Web Store or
+to hand someone a zip. `node build.mjs [--crx]` writes:
 
 | File | Use |
 |---|---|
-| `dist/page-agent-<v>.zip` | Submit to the Chrome Web Store, or unzip it to load unpacked |
-| `dist/unpacked/` | That same content, ready to load unpacked directly |
+| `dist/page-agent-<v>.zip` | Submit to the Chrome Web Store |
+| `dist/unpacked/` | That same content, loadable unpacked |
 | `dist/page-agent-<v>.crx` | Install directly — see the warning below |
-
-`chrome://extensions` → Developer mode → **Load unpacked** → pick this folder
-(or `dist/unpacked/`).
 
 The zip has `manifest.json` at its root, the layout the Web Store expects. The
 build is deterministic: the same source always produces the same zip, so
@@ -25,14 +30,17 @@ any string that looks like an API key in the source.
 
 Every time you change the source, bump `version` in `manifest.json` before
 building — Chrome refuses to update an extension with the same version number.
+That does not apply to loading the source unpacked; Chrome re-reads it on
+reload.
 
 ### About the `.crx` file
 
-Modern Chrome **blocks installing `.crx` files downloaded from outside** unless
-developer mode is on or an enterprise policy is set; dragging one into
-`chrome://extensions` usually just shows an error. It is built because you asked
-for a packaged build, but the reliable install path is **zip → Load unpacked**,
-or publishing to the Web Store and letting Chrome update it on its own.
+You only get a `.crx` if you build with `--crx`; loading the source unpacked
+never needs one. Modern Chrome **blocks installing `.crx` files downloaded from
+outside** unless developer mode is on or an enterprise policy is set; dragging
+one into `chrome://extensions` usually just shows an error. The reliable path is
+**Load unpacked**, or publishing to the Web Store and letting Chrome update it
+on its own.
 
 Important: a `.crx` signed with a freshly generated key gets a **different
 extension ID** from the unpacked build, so it installs as a separate extension
