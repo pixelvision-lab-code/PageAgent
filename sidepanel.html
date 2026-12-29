@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Page Agent</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="topbar-row">
+          <button id="btn-history" class="icon-btn" title="History" aria-label="History">
+            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>
+          </button>
+          <select id="model-select" class="model-select" title="Model"></select>
+          <select id="reasoning-select" class="model-select reasoning-select" title="Thinking level"></select>
+        </div>
+        <div class="topbar-row">
+          <div class="spacer"></div>
+          <button id="btn-agent" class="agent-toggle" title="Agent mode" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="15" height="15"><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/><circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>
+          <span>Agent</span>
+          </button>
+          <button id="btn-advanced" class="agent-toggle adv" title="Advanced (DevTools) mode" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="15" height="15"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Root</span>
+          </button>
+          <button id="btn-new" class="icon-btn" title="New chat" aria-label="New chat">
+          <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>
+          </button>
+          <button id="btn-settings" class="icon-btn" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.7" fill="none"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z" stroke="currentColor" stroke-width="1.4" fill="none"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="agent-banner" class="agent-banner hidden">
+        <span class="dot"></span>
+        <span id="agent-banner-text">Agent mode ON</span>
+      </div>
+
+      <div class="messages-wrap">
+        <nav id="chat-pagination" class="chat-pagination hidden" aria-label="Chat pages"></nav>
+        <main id="messages" class="messages" aria-live="polite"></main>
+        <button id="btn-latest" class="jump-latest hidden" type="button">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 5v13M6 13l6 6 6-6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+          <span data-i18n="jumpLatest">Newest message</span>
+        </button>
+      </div>
+
+      <div id="empty" class="empty">
+        <div class="empty-logo">
+          <svg viewBox="0 0 24 24" width="26" height="26"><rect x="3.5" y="5" width="17" height="13" rx="2.5" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M3.5 10h17" stroke="currentColor" stroke-width="1.6"/><circle cx="8.5" cy="14.5" r="1.2" fill="currentColor"/><circle cx="12.5" cy="14.5" r="1.2" fill="currentColor"/></svg>
+        </div>
+        <h1 id="empty-title">What are we doing today?</h1>
+        <p id="empty-hint"></p>
+        <div class="chips">
+          <button class="chip" data-action="summarize-page">Summarize this page</button>
+          <button class="chip" data-action="read-page">Ask about this page</button>
+          <button class="chip" data-action="translate-selection">Translate selection</button>
+        </div>
+      </div>
+
+      <footer class="composer-wrap" id="composer-wrap">
+        <div class="drop-veil" id="drop-veil"><span data-i18n="dropToAttach">Drop files to attach</span></div>
+        <div class="composer" id="composer">
+          <div id="attachments" class="attachments"></div>
+          <textarea id="input" rows="1" placeholder="Ask anything about this page…"></textarea>
+          <div class="composer-row">
+            <button id="btn-attach" class="pill icon-pill" title="Attach image or file" aria-label="Attach image or file">
+              <svg viewBox="0 0 24 24" width="15" height="15"><path d="M8.5 12.5l5.7-5.7a3 3 0 014.2 4.2l-7 7a5 5 0 01-7.1-7.1l7-7" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <input id="file-input" type="file" multiple hidden accept="image/*,.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.epub,.txt,.md,.csv,.json,.xml,.html,.log,.js,.ts,.py,.sql,.yaml,.yml,.toml" />
+            <button id="btn-page" class="pill" aria-pressed="true" title="Attach page content">
+              <svg viewBox="0 0 24 24" width="14" height="14"><path d="M6 3h8l4 4v14H6z" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/><path d="M14 3v4h4" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>
+              <span>Page</span>
+            </button>
+            <span id="page-hint" class="page-hint"></span>
+            <div class="spacer"></div>
+            <button id="btn-stop" class="stop-btn hidden" title="Stop" aria-label="Stop">
+              <svg viewBox="0 0 24 24" width="15" height="15"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+            </button>
+            <button id="btn-send" class="send-btn" title="Send" aria-label="Send">
+              <svg class="i-send" viewBox="0 0 24 24" width="18" height="18"><path d="M4 12l16-8-6 8 6 8z" fill="currentColor"/></svg>
+              <span id="steer-count" class="steer-count hidden"></span>
+            </button>
+          </div>
+        </div>
+        <div class="footnote"><span id="model-note"></span></div>
+      </footer>
+    </div>
+
+    <aside id="drawer" class="drawer">
+      <div class="drawer-head">
+        <strong id="drawer-title">History</strong>
+        <button id="btn-drawer-close" class="icon-btn" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="drawer-actions">
+        <button id="btn-new-2" class="btn ghost full" data-i18n="newChat">New chat</button>
+        <button id="btn-clear-all" class="btn danger-ghost full" data-i18n="clearAll">Clear all</button>
+      </div>
+      <div id="conv-list" class="conv-list"></div>
+    </aside>
+    <div id="scrim" class="scrim"></div>
+
+    <div id="toast" class="toast"></div>
+
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

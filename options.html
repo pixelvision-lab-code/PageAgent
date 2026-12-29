@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Page Agent — Settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="head">
+        <div class="brand">
+          <div class="logo">
+            <svg viewBox="0 0 24 24" width="22" height="22"><rect x="3.5" y="5" width="17" height="13" rx="2.5" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M3.5 10h17" stroke="currentColor" stroke-width="1.6"/><circle cx="8.5" cy="14.5" r="1.2" fill="currentColor"/><circle cx="12.5" cy="14.5" r="1.2" fill="currentColor"/></svg>
+          </div>
+          <div>
+            <h1 data-i18n="settings">Settings</h1>
+            <p class="sub" data-i18n="settingsSub">Connection, model, behavior and language.</p>
+          </div>
+        </div>
+        <div class="head-actions">
+          <span id="save-state" class="save-state"></span>
+        </div>
+      </header>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="connection">Connection</h2>
+          <p data-i18n="connectionHint">Any OpenAI-compatible endpoint.</p>
+        </div>
+
+        <label class="field">
+          <span data-i18n="baseUrl">Base URL</span>
+          <input id="baseUrl" type="url" spellcheck="false" placeholder="https://api.example.com/v1" />
+          <small data-i18n="baseUrlHint">Include the version segment, e.g. /v1. The extension calls {base}/chat/completions.</small>
+        </label>
+
+        <label class="field">
+          <span data-i18n="apiKey">API key</span>
+          <div class="row">
+            <input id="apiKey" type="password" spellcheck="false" autocomplete="off" placeholder="sk-…" />
+            <button id="toggle-key" class="btn" type="button" data-i18n="show">Show</button>
+          </div>
+          <small data-i18n="apiKeyHint">Stored in chrome.storage.local on this machine only.</small>
+        </label>
+
+        <div class="field">
+          <span data-i18n="model">Model</span>
+          <div class="row">
+            <select id="model"></select>
+            <button id="btn-refresh-models" class="btn" type="button" data-i18n="refreshModels">Refresh models</button>
+          </div>
+          <small id="models-status" class="status"></small>
+        </div>
+
+        <label class="field">
+          <span data-i18n="reasoningLevel">Thinking level</span>
+          <select id="reasoning"></select>
+          <small data-i18n="reasoningHint">How much the model thinks before acting. Lower is faster and cheaper.</small>
+        </label>
+
+        <label class="field">
+          <span data-i18n="temperature">Temperature</span>
+          <div class="row">
+            <input id="temperature" type="range" min="0" max="1.5" step="0.1" />
+            <output id="temperature-out" class="num"></output>
+          </div>
+        </label>
+
+        <div class="row actions">
+          <button id="btn-test" class="btn primary" type="button" data-i18n="testConnection">Test connection</button>
+        </div>
+        <pre id="test-output" class="test-output hidden"></pre>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="behavior">Behavior</h2>
+          <p data-i18n="behaviorHint">How the agent behaves by default.</p>
+        </div>
+
+        <div class="field">
+          <span data-i18n="language">Language</span>
+          <div class="seg">
+            <label><input type="radio" name="language" value="vi" /> Tiếng Việt</label>
+            <label><input type="radio" name="language" value="en" /> English</label>
+          </div>
+        </div>
+
+        <label class="switch">
+          <input id="pageContext" type="checkbox" />
+          <span class="track"></span>
+          <span class="switch-text">
+            <strong data-i18n="pageContext">Attach page content by default</strong>
+            <small data-i18n="pageContextHint">Sends the readable text of the active tab with each message in chat mode.</small>
+          </span>
+        </label>
+
+        <label class="switch">
+          <input id="agentMode" type="checkbox" />
+          <span class="track"></span>
+          <span class="switch-text">
+            <strong data-i18n="agentDefault">Start in Agent mode</strong>
+            <small data-i18n="agentDefaultHint">Lets the model click, type, scroll and navigate. Off means read-only.</small>
+          </span>
+        </label>
+
+        <label class="switch">
+          <input id="openRouterSearchFallback" type="checkbox" />
+          <span class="track"></span>
+          <span class="switch-text">
+            <strong data-i18n="openRouterSearchFallback">OpenRouter search fallback</strong>
+            <small data-i18n="openRouterSearchFallbackHint">Available after local search is blocked or off-topic. Exa currently costs about $0.007 per search, plus model tokens. Off by default.</small>
+          </span>
+        </label>
+
+        <label class="field">
+          <span data-i18n="maxSteps">Max agent steps per task</span>
+          <input id="maxSteps" type="number" min="3" max="10000" step="1" />
+          <small data-i18n="maxStepsHint">Default 100. Up to 10000 — a very high limit mostly means the agent keeps going after it should have stopped.</small>
+        </label>
+
+        <label class="field">
+          <span data-i18n="maxPageChars">Max page characters sent as context</span>
+          <input id="maxPageChars" type="number" min="1000" max="1000000" step="1000" />
+          <small data-i18n="maxPageCharsHint">Default 10000. Sending 1,000,000 characters costs a lot of tokens and can exceed the model's context window.</small>
+        </label>
+
+        <label class="field">
+          <span data-i18n="messagesPerPage">Messages drawn per page</span>
+          <input id="messagesPerPage" type="number" min="10" max="500" step="10" />
+          <small data-i18n="messagesPerPageHint">Default 60. Older messages load on demand; the whole conversation is still sent to the model.</small>
+        </label>
+
+        <label class="field">
+          <span data-i18n="conversationsPerPage">Conversations per page</span>
+          <input id="conversationsPerPage" type="number" min="5" max="200" step="5" />
+          <small data-i18n="conversationsPerPageHint">Default 25. History draws this many newest chats, with a "Show more" row underneath.</small>
+        </label>
+
+        <label class="field">
+          <span data-i18n="systemPrompt">Extra system prompt</span>
+          <textarea id="systemPrompt" rows="4" data-i18n-placeholder="systemPromptPlaceholder" placeholder="Optional. Appended after the built-in instructions."></textarea>
+        </label>
+      </section>
+
+      <section class="card danger-card">
+        <div class="card-head">
+          <h2 data-i18n="power">Power (Root)</h2>
+          <p data-i18n="powerHint">Agent mode already covers everything that runs without the debugger. Root adds the tools that need it.</p>
+        </div>
+
+        <p class="warn" data-i18n="dangerNote"></p>
+
+        <label class="switch">
+          <input id="advancedCdp" type="checkbox" />
+          <span class="track"></span>
+          <span class="switch-text">
+            <strong data-i18n="advancedHint">Root mode</strong>
+            <small data-i18n="rootAdds">Adds: trusted input, network inspection and blocking, emulation, PDF export, full-page screenshots, raw CDP.</small>
+            <small class="lock-note" data-i18n="rootImplies">Root mode also turns on Agent mode.</small>
+          </span>
+        </label>
+
+        <label class="switch">
+          <input id="followNewTabs" type="checkbox" />
+          <span class="track"></span>
+          <span class="switch-text">
+            <strong data-i18n="followNewTabs">Follow new tabs</strong>
+            <small data-i18n="followNewTabsHint">When a click opens a tab, keep acting in the new tab.</small>
+          </span>
+        </label>
+
+        <label class="switch">
+          <input id="autoPickFrame" type="checkbox" />
+          <span class="track"></span>
+          <span class="switch-text">
+            <strong data-i18n="autoPickFrame">Read inside iframes</strong>
+            <small data-i18n="autoPickFrameHint">Include same-page iframes in snapshots so elements inside them get refs.</small>
+          </span>
+        </label>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="memoryPermissionsTitle">Memory and site permissions</h2>
+          <p data-i18n="memoryPermissionsHint">Notes only apply to their origin and are never collected from page content. Credentials are never stored.</p>
+        </div>
+
+        <label class="switch">
+          <input id="siteNotes" type="checkbox" />
+          <span class="track"></span>
+          <span class="switch-text">
+            <strong data-i18n="siteNotesToggle">Use site notes</strong>
+            <small data-i18n="siteNotesHint">Add notes for the current site to each agent run.</small>
+          </span>
+        </label>
+
+        <label class="field">
+          <span data-i18n="permissionMode">Permission mode</span>
+          <select id="policyMode">
+            <option value="ask" data-i18n="policyAsk">Ask as usual (agent allowed while you watch)</option>
+            <option value="readonly" data-i18n="policyReadonly">Read only everywhere</option>
+            <option value="allowlist" data-i18n="policyAllowlist">Read only except allowed sites</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span data-i18n="allowedOrigins">Sites allowed to make changes (one origin per line)</span>
+          <textarea id="policyAllow" rows="3" spellcheck="false" placeholder="https://shop.example"></textarea>
+          <small data-i18n="allowedOriginsHint">Only used in the allowlist mode.</small>
+        </label>
+
+        <label class="field">
+          <span data-i18n="deniedOrigins">Sites the agent must never change (one origin per line)</span>
+          <textarea id="policyDeny" rows="3" spellcheck="false" placeholder="https://bank.example"></textarea>
+        </label>
+
+        <div class="field">
+          <span data-i18n="savedNotes">Saved notes</span>
+          <div id="notes-list" class="mem-list"></div>
+        </div>
+
+        <div class="field">
+          <span data-i18n="savedSkills">Saved skills</span>
+          <div id="skills-list" class="mem-list"></div>
+          <div class="row">
+            <input id="skill-file" type="file" accept=".json,application/json" />
+            <button id="btn-skill-import" class="btn" type="button" data-i18n="importSkill">Import skill</button>
+            <button id="btn-skill-export" class="btn" type="button" data-i18n="exportSkills">Export all skills</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="headlessTitle">Run without opening the panel</h2>
+          <p data-i18n="headlessHint">Run a task on the active tab from the service worker. It uses the same tools, site permissions and memory, then saves the result in History. Only one task runs at a time; destructive tools are refused because nobody can confirm them.</p>
+        </div>
+        <label class="field">
+          <span data-i18n="headlessTask">Task</span>
+          <textarea id="hl-prompt" rows="3" data-i18n-placeholder="headlessTaskPlaceholder" placeholder="Example: read this page's pricing table and summarize the three cheapest tiers"></textarea>
+        </label>
+        <label class="switch">
+          <input id="hl-danger" type="checkbox" />
+          <span class="track"></span>
+          <span class="switch-text">
+            <strong data-i18n="allowDanger">Allow destructive tools</strong>
+            <small data-i18n="allowDangerHint">Delete cookies or site data, download files, and close tabs. Enable only when you want an unattended run to do this.</small>
+          </span>
+        </label>
+        <div class="row actions">
+          <button id="btn-hl-run" class="btn primary" type="button" data-i18n="headlessRun">Run on active tab</button>
+          <button id="btn-hl-cancel" class="btn" type="button" data-i18n="cancel">Cancel</button>
+        </div>
+        <div id="hl-status" class="hl-status"></div>
+        <ol id="hl-log" class="hl-log"></ol>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="data">Data</h2>
+          <p data-i18n="dataHint">Chat history lives in this browser (IndexedDB).</p>
+          <p class="backup-warning" data-i18n="backupWarning">A backup includes your API key and replaces data in the profile where it is imported.</p>
+        </div>
+        <div class="row actions">
+          <button id="btn-export-backup" class="btn primary" type="button" data-i18n="exportBackup">Export backup</button>
+          <button id="btn-import-backup" class="btn" type="button" data-i18n="importBackup">Import backup</button>
+          <input id="backup-file" type="file" accept="application/json,.json" hidden />
+        </div>
+        <div id="backup-status" class="status" aria-live="polite"></div>
+        <div class="row actions">
+          <button id="btn-clear" class="btn danger" type="button" data-i18n="clearHistory">Delete all conversations</button>
+          <button id="btn-reset" class="btn" type="button" data-i18n="resetSettings">Reset settings</button>
+        </div>
+      </section>
+
+      <footer class="foot">
+        <span id="version"></span>
+      </footer>
+    </div>
+
+    <script type="module" src="options.js"></script>
+    <script type="module" src="options-headless.js"></script>
+  </body>
+</html>

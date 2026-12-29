@@ -1,0 +1,7 @@
+# Build output. Rebuild with `node build.mjs`; never commit the artefacts.
+dist/
+
+# The .crx signing key is what makes an install update in place. Losing it
+# means every future build is a different extension ID with empty storage;
+# committing it hands anyone with repo access the ability to sign a build.
+*.pem

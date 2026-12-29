@@ -1,0 +1,8 @@
+{
+  "extName": {
+    "message": "Page Agent"
+  },
+  "extDescription": {
+    "message": "Agent trình duyệt gọn nhẹ, dùng bất kỳ API tương thích OpenAI. Trò chuyện với trang web, tóm tắt, dịch và để model tự điều khiển trình duyệt."
+  }
+}

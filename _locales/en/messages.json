@@ -1,0 +1,8 @@
+{
+  "extName": {
+    "message": "Page Agent"
+  },
+  "extDescription": {
+    "message": "A lean browser agent powered by any OpenAI-compatible API. Chat with pages, summarize, translate, and let the model drive the browser."
+  }
+}
