@@ -234,7 +234,7 @@ test('page tools activate the explicitly targeted tab so it stays visible', asyn
 });
 
 test('every registered tool dispatches in Agent mode without an uncaught error', async (t) => {
-  assert.equal(ALL_TOOL_NAMES.length, 72, 'update this matrix when the tool surface changes');
+  assert.equal(ALL_TOOL_NAMES.length, 75, 'update this matrix when the tool surface changes');
   for (const [index, name] of ALL_TOOL_NAMES.entries()) {
     await t.test(name, async () => {
       const tabId = 500 + index;

@@ -235,6 +235,7 @@
 
         <div class="field">
           <span data-i18n="savedSkills">Saved skills</span>
+          <small data-i18n="savedSkillsHint">A skill is a reusable procedure. "Common" skills apply on every site; a site skill applies only to the origins you list.</small>
           <div id="skills-list" class="mem-list"></div>
           <div class="row">
             <input id="skill-file" type="file" accept=".json,application/json" />
@@ -242,6 +243,38 @@
             <button id="btn-skill-export" class="btn" type="button" data-i18n="exportSkills">Export all skills</button>
           </div>
         </div>
+
+        <details class="field skill-new">
+          <summary data-i18n="newSkill">New skill</summary>
+          <label class="field">
+            <span data-i18n="skillScope">Applies to</span>
+            <span class="seg">
+              <label><input type="radio" name="skill-scope" value="common" checked /> <span data-i18n="skillScopeCommon">All sites (common)</span></label>
+              <label><input type="radio" name="skill-scope" value="sites" /> <span data-i18n="skillScopeSites">These sites only</span></label>
+            </span>
+          </label>
+          <label class="field">
+            <span data-i18n="skillName">Name</span>
+            <input id="skill-name" type="text" maxlength="80" data-i18n-placeholder="skillNamePlaceholder" placeholder="Print this invoice to PDF" />
+          </label>
+          <label class="field" id="skill-origins-field" hidden>
+            <span data-i18n="skillOrigins">Sites (one origin per line)</span>
+            <textarea id="skill-origins" rows="2" spellcheck="false" placeholder="https://portal.example.com"></textarea>
+            <small data-i18n="skillOriginsHint">An origin matches itself and its subdomains. A path is not used.</small>
+          </label>
+          <label class="field">
+            <span data-i18n="skillTriggers">Use when (comma-separated, optional)</span>
+            <input id="skill-triggers" type="text" data-i18n-placeholder="skillTriggersPlaceholder" placeholder="invoice, pdf, print" />
+          </label>
+          <label class="field">
+            <span data-i18n="skillBody">Steps</span>
+            <textarea id="skill-body" rows="6" spellcheck="false" data-i18n-placeholder="skillBodyPlaceholder" placeholder="1. Open the invoice list.&#10;2. Select the invoice.&#10;3. Click Print, choose Save as PDF."></textarea>
+          </label>
+          <div class="row">
+            <button id="btn-skill-save" class="btn primary" type="button" data-i18n="saveSkill">Save skill</button>
+            <span id="skill-status" class="mem-empty"></span>
+          </div>
+        </details>
       </section>
 
       <section class="card">

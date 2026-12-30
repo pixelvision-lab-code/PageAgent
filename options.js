@@ -472,7 +472,17 @@ async function renderMemory() {
   for (const k of skills) {
     const row = el('div', 'mem-row');
     const name = el('span', 'mem-host', k.name);
-    const meta = el('span', 'mem-text', [k.origins.join(', '), k.triggers.join('; ')].filter(Boolean).join(' — ') || t('allSites'));
+    const common = !(Array.isArray(k.origins) && k.origins.length);
+    const badge = el('span', `mem-badge${common ? '' : ' site'}`, common ? t('allSites') : (k.origins[0] || '').replace(/^https?:\/\//, ''));
+    if (!common && k.origins.length > 1) badge.title = k.origins.join('\n');
+    name.append(' ', badge);
+    if (k.source === 'agent') {
+      // Never let a recipe the model wrote read as one the user did.
+      const by = el('span', 'mem-badge site', t('writtenByAgent'));
+      by.title = t('writtenByAgent');
+      name.append(' ', by);
+    }
+    const meta = el('span', 'mem-text', (k.triggers || []).join('; '));
     const pin = el('label', 'mem-pin');
     const cb = document.createElement('input');
     cb.type = 'checkbox';
@@ -490,9 +500,31 @@ async function renderMemory() {
       await db.deleteSkill(k.id);
       await renderMemory();
     };
-    row.append(name, meta, pin, del);
+    const edit = el('button', 'btn small', t('editSkill'));
+    edit.onclick = () => loadSkillIntoForm(k);
+    row.append(name, meta, pin, edit, del);
     skillBox.append(row);
   }
+}
+
+/** Put a saved skill into the new-skill form and scroll to it, so "edit" is the
+ *  same code path (and the same validation) as creating one. */
+function loadSkillIntoForm(k) {
+  const form = document.querySelector('.skill-new');
+  if (form) form.open = true;
+  const common = !(Array.isArray(k.origins) && k.origins.length);
+  document.querySelector(`input[name="skill-scope"][value="${common ? 'common' : 'sites'}"]`).checked = true;
+  $('skill-origins-field').hidden = common;
+  $('skill-name').value = k.name || '';
+  $('skill-origins').value = (k.origins || []).join('\n');
+  $('skill-triggers').value = (k.triggers || []).join(', ');
+  $('skill-body').value = k.body || '';
+  // The id travels with the form: saving updates that row instead of adding a
+  // second copy with the same name.
+  form.dataset.editingId = k.id;
+  $('btn-skill-save').textContent = t('updateSkill');
+  $('skill-status').textContent = '';
+  form.scrollIntoView({ block: 'nearest' });
 }
 
 const el = (tag, cls, text) => {
@@ -540,6 +572,64 @@ function bindMemory() {
       alert(`${t('skillImportFailed')}: ${e?.message || e}`);
     }
   };
+
+  // The new-skill form: "Common" stores an empty origins list, which is what the
+  // prompt builder already treats as site-independent. Scope is a radio, so the
+  // two kinds of skill are chosen explicitly instead of inferred from a field
+  // being left blank.
+  const scopeCommon = () => document.querySelector('input[name="skill-scope"]:checked')?.value !== 'sites';
+  const syncScope = () => {
+    $('skill-origins-field').hidden = scopeCommon();
+  };
+  document.querySelectorAll('input[name="skill-scope"]').forEach((r) => r.addEventListener('change', syncScope));
+  syncScope();
+
+  $('btn-skill-save').onclick = async () => {
+    const status = $('skill-status');
+    const fail = (msg) => {
+      status.textContent = msg;
+      status.classList.add('err');
+    };
+    status.classList.remove('err');
+    status.textContent = '';
+    try {
+      // The same screening an imported file gets: a skill is instructions the
+      // model will follow, so it must not smuggle a credential or a scope it
+      // does not declare.
+      const data = validateSkill({
+        name: $('skill-name').value,
+        body: $('skill-body').value,
+        origins: scopeCommon() ? [] : splitLines($('skill-origins').value),
+        triggers: $('skill-triggers').value.split(','),
+      });
+      if (!scopeCommon() && !data.origins.length) {
+        fail(t('skillNeedOrigin'));
+        return;
+      }
+      const form = document.querySelector('.skill-new');
+      const editingId = form?.dataset?.editingId || '';
+      if (editingId) {
+        // Keep id/createdAt and the original author: editing a skill the agent
+        // wrote does not make it the user's.
+        const current = await db.getSkill(editingId);
+        if (!current) throw new Error('That skill no longer exists.');
+        await db.saveSkill({ ...current, ...data });
+      } else {
+        await db.saveSkill({ ...data, source: 'user' });
+      }
+      $('skill-name').value = '';
+      $('skill-origins').value = '';
+      $('skill-triggers').value = '';
+      $('skill-body').value = '';
+      if (form) delete form.dataset.editingId;
+      $('btn-skill-save').textContent = t('saveSkill');
+      status.textContent = t('saved');
+      await renderMemory();
+    } catch (e) {
+      fail(`${t('skillSaveFailed')}: ${e?.message || e}`);
+    }
+  };
+
   $('btn-skill-export').onclick = async () => {
     const rows = await db.listSkills();
     if (!rows.length) return;
@@ -551,6 +641,12 @@ function bindMemory() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   };
+}
+
+/** One value per line, trimmed, blanks dropped — the shape both the origin
+ *  textareas and parseOrigins() use. */
+function splitLines(text) {
+  return String(text || '').split('\n').map((s) => s.trim()).filter(Boolean);
 }
 
 /* ---------------- boot ---------------- */

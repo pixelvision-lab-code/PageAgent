@@ -544,6 +544,42 @@ So the "High" level does not guarantee longer than "Medium" on every model; it
 is a hint, while "No thinking" is a hard switch where the gateway understands
 it.
 
+### "No thinking" also shortens the answer
+
+Turning the thinking switch off does not make a model terse — it still
+deliberates, just out loud in the visible reply: restating the task, weighing
+options, hedging, planning twice. Two extra things happen at that level only:
+
+- A preamble is added to the system prompt telling the model not to deliberate
+  in the answer (one or two sentences per tool step, act instead of narrating).
+- The request carries `max_tokens: 2000`, so there is no room to ramble. A
+  thinking model keeps the server's default — its reasoning budget is left
+  alone.
+
+Measured on `deepseek-flash-latest` (2026-12, hard reasoning prompt, no tools),
+`chat_template_kwargs.thinking=false`, `reasoning_tokens` was **0 at every
+`max_tokens` from unset to 16,000** across six runs — a raised cap does not
+bring reasoning back; it only gives the visible answer more room:
+
+| max_tokens | reasoning_tokens | content | finish_reason |
+|---|---:|---:|---|
+| unset | 0 | 3,068 chars | stop |
+| 200 | 0 | 555 | length |
+| 1,200 | 0 | 3,832 | length |
+| 4,000 | 0 | 4,537 | stop |
+| 16,000 | 0 | 4,656 | stop |
+
+So the cap is not a thinking switch: it is a truncation guard. With tools, a
+single tool call cost ~22 completion tokens at every cap from 200 to 16,000 and
+`finish_reason` stayed `tool_calls`; only a long text answer (a closing report)
+was at risk at 1,200, which is why the default is 2,000. When a reply is cut,
+the panel now says so instead of presenting the clip as complete.
+
+The other levels are untouched. On a model that ignores the thinking switch
+(`glm-latest`), the prompt rule and the cap still apply, so the reply is shorter
+even though the hidden reasoning is not.
+
+
 ## Technical notes
 
 - **Trusted input**: when Root is on, clicks and typing go through

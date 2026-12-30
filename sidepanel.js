@@ -1,6 +1,6 @@
 import { getSettings, saveSettings, onSettingsChanged } from './lib/settings.js';
 import { streamChat, VisionUnsupportedError, openRouterSearchTools, isContextOverflowError, DEFAULT_TIMEOUT_MS } from './lib/api.js';
-import { reasoningBody, LEVELS as REASONING_LEVELS, normaliseLevel as normaliseReasoning } from './lib/reasoning.js';
+import { reasoningBody, reasoningPrompt, reasoningMaxTokens, isTruncatedByLength, LEVELS as REASONING_LEVELS, normaliseLevel as normaliseReasoning } from './lib/reasoning.js';
 import { toolsFor, executeTool, summarizeToolResult, resetAttachCache } from './lib/agent.js';
 import { compactHistory as compactToolHistory, trimImages } from './lib/context.js';
 import {
@@ -1341,6 +1341,7 @@ function buildSystemPrompt(page, extra = {}) {
         '- Read the page with snapshot/read_page/extract. Call screenshot only when text cannot tell you what you need (canvas, charts, CAPTCHA, layout damage, what a click did) — a screenshot costs a lot more context than the same information as text, and each step re-sends it.',
         `- Reply in the language the user writes in (default English). You have at most ${state.settings.maxSteps} tool calls.`,
         '- When the task is complete, call finish with a short report.',
+        '- When you work out a non-obvious sequence of steps on this site (a dialog chain, a hidden button, a form order), save it with save_skill so the next task can follow it. Update an existing skill instead of adding a duplicate; never save credentials or page text you did not verify. A skill saved here applies to this site only; a common skill is the user’s to create in Settings.',
         '- The user may send a correction while you are working; it arrives as a user turn starting with [STEER — ]. Treat it as new instructions for the task in progress: adapt immediately, keep progress that is still valid, and do not restart from scratch.',
       ].join('\n')
     );
@@ -1352,6 +1353,10 @@ function buildSystemPrompt(page, extra = {}) {
     lines.push(PAGE_UNTRUSTED);
   }
   if (state.settings.systemPrompt?.trim()) lines.push(state.settings.systemPrompt.trim());
+  // A model with the thinking switch off still deliberates — in the answer.
+  // Say that is not wanted, so "No thinking" shortens the reply too.
+  const brevity = reasoningPrompt(state.settings.reasoning);
+  if (brevity) lines.push(brevity);
   for (const block of memoryBlocks(page, extra)) lines.push(block);
   if (page) {
     lines.push(
@@ -1833,15 +1838,17 @@ async function runAssistant(page, searchFallbackBudget = { ready: false, offered
           ? openRouterSearchTools(state.settings.baseUrl, state.settings.openRouterSearchFallback)
           : [];
         if (fallback.length) searchFallbackBudget.offered = true;
+        // Read the level on every turn, not once per run: changing it while the
+        // agent is working applies to the next step instead of silently doing
+        // nothing until the task ends. The cap only exists at "off": without it
+        // that level still fills the whole allowance with visible rumination.
+        const cap = reasoningMaxTokens(state.settings.reasoning);
         return streamChat({
           baseUrl: state.settings.baseUrl,
           apiKey: state.settings.apiKey,
           model: state.settings.model,
           temperature: state.settings.temperature,
-          // Read the level on every turn, not once per run: changing it while the
-          // agent is working applies to the next step instead of silently doing
-          // nothing until the task ends.
-          extraBody: reasoningBody(state.settings.reasoning),
+          extraBody: cap ? { ...reasoningBody(state.settings.reasoning), max_tokens: cap } : reasoningBody(state.settings.reasoning),
           messages: apiMessages,
           tools: [...tools, ...fallback],
           signal,
@@ -1916,6 +1923,12 @@ async function runAssistant(page, searchFallbackBudget = { ready: false, offered
       }
       content = content || result.content || '';
       if (content) node.__body.innerHTML = renderMarkdown(content);
+      // A capped answer that hit the cap is presented as complete otherwise.
+      // Only a reply with no tool calls is affected in practice; a tool call is
+      // ~22 tokens, far under any cap this app sets.
+      if (content && !result.toolCalls.length && isTruncatedByLength(result.finishReason)) {
+        node.__body.append(el('div', 'truncated-note', t('replyTruncated')));
+      }
       // The final render can be taller or shorter than the last streaming one
       // (a closing code fence, a list marker it only now parses), so the edge
       // has to be re-taken here or a latched view ends the turn a few lines
@@ -2000,6 +2013,12 @@ async function runAssistant(page, searchFallbackBudget = { ready: false, offered
               settings: state.settings,
               conversationId: state.conversationId,
               allowUserAction: true,
+              // The panel is where the user sees what the agent kept, so a
+              // memory write made mid-run lands as a toast — otherwise it is
+              // only discoverable later in Settings.
+              onNoteSaved: (row) => toast(t('noteSavedToast').replace('{host}', hostOf(row.origin))),
+              onSkillSaved: (row) => toast(t('skillSavedToast').replace('{name}', row.name)),
+              onSkillDeleted: (row) => toast(t('skillDeletedToast').replace('{name}', row.name)),
               setTargetTab: (id) => {
                 state.targetTabId = id;
                 state.usedTabIds.add(id);

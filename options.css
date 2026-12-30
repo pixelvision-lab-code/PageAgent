@@ -196,6 +196,22 @@ input[type="range"] { accent-color: var(--accent); }
 .mem-text { color: var(--text-dim); overflow-wrap: anywhere; }
 .mem-pin { display: inline-flex; align-items: center; gap: 4px; color: var(--text-faint); font-size: 11px; }
 .btn.small { padding: 2px 8px; font-size: 11.5px; }
+/* "Common" vs site skill: one word, one colour, no legend needed. */
+.mem-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  white-space: nowrap;
+}
+.mem-badge.site { background: var(--bg-soft); color: var(--text-faint); }
+
+/* The new-skill form folds away so the list stays the first thing seen. */
+.skill-new summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--text-dim); }
+.skill-new[open] summary { margin-bottom: 10px; }
+.skill-new .field:first-of-type { margin-top: 0; }
 
 /* ---- headless run card ---- */
 .hl-status { font-size: 12.5px; color: var(--text-dim); margin: 6px 0; }

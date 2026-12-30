@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { LEVELS, normaliseLevel, reasoningBody } from '../lib/reasoning.js';
+import { LEVELS, normaliseLevel, reasoningBody, isTruncatedByLength, reasoningMaxTokens, reasoningPrompt } from '../lib/reasoning.js';
 import { compactHistory, contentCost, contentText, trimImages } from '../lib/context.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { extractFileText, readZip, extOf } from '../lib/filetext.js';
@@ -23,6 +23,33 @@ test('reasoning levels map to stable endpoint fields', () => {
   assert.deepEqual(reasoningBody('off'), { chat_template_kwargs: { thinking: false } });
   assert.deepEqual(reasoningBody('low'), { reasoning_effort: 'low', chat_template_kwargs: { thinking: true } });
   assert.deepEqual(reasoningBody('high'), { reasoning_effort: 'high', chat_template_kwargs: { thinking: true } });
+});
+
+test('"No thinking" shortens the answer, not only the hidden reasoning', () => {
+  // A preamble for the system prompt, and an output cap, only at the off level:
+  // a thinking model must keep its full reasoning budget.
+  for (const level of ['low', 'medium', 'high']) {
+    assert.equal(reasoningPrompt(level), '');
+    assert.equal(reasoningMaxTokens(level), undefined);
+  }
+  const off = reasoningPrompt('off');
+  assert.match(off, /Do not deliberate in the answer/);
+  assert.match(off, /One or two sentences per tool step/);
+  // 2000: measured on deepseek-flash-latest, 1200 clipped a long report while
+  // a tool call needs ~22 tokens. The cap is a truncation guard, not a switch.
+  assert.equal(reasoningMaxTokens('off'), 2000);
+  assert.equal(reasoningMaxTokens('off', { off: 500 }), 500);
+  // An unknown level behaves like the default (medium), not like off.
+  assert.equal(reasoningPrompt('nonsense'), '');
+  assert.equal(reasoningMaxTokens('nonsense'), undefined);
+});
+
+test('a reply cut off by the output cap is flagged, not shown as complete', () => {
+  assert.equal(isTruncatedByLength('length'), true);
+  assert.equal(isTruncatedByLength('stop'), false);
+  assert.equal(isTruncatedByLength('tool_calls'), false);
+  assert.equal(isTruncatedByLength(''), false);
+  assert.equal(isTruncatedByLength(undefined), false);
 });
 
 test('context budgeting counts images and keeps newest tool results', () => {
