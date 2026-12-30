@@ -1,8 +1,19 @@
 import { getSettings, saveSettings, onSettingsChanged } from './lib/settings.js';
-import { streamChat, VisionUnsupportedError, openRouterSearchTools } from './lib/api.js';
+import { streamChat, VisionUnsupportedError, openRouterSearchTools, isContextOverflowError, DEFAULT_TIMEOUT_MS } from './lib/api.js';
 import { reasoningBody, LEVELS as REASONING_LEVELS, normaliseLevel as normaliseReasoning } from './lib/reasoning.js';
 import { toolsFor, executeTool, summarizeToolResult, resetAttachCache } from './lib/agent.js';
 import { compactHistory as compactToolHistory, trimImages } from './lib/context.js';
+import {
+  DEFAULT_CONTEXT_TOKENS,
+  KEEP_RECENT_TURNS,
+  SUMMARY_SYSTEM,
+  digestOlder,
+  estimateTokens,
+  fallbackDigest,
+  rebuildHistory,
+  splitHistory,
+  summaryMessage,
+} from './lib/history.js';
 import { createNavigationGuard } from './lib/navigation-guard.js';
 import { renderMarkdown } from './lib/markdown.js';
 import { t, setLanguage } from './lib/i18n.js';
@@ -793,6 +804,16 @@ function renderMessage(m) {  if (m.role === 'user') {
     return wrap;
   }
 
+  if (m.compacted) {
+    // A one-line marker in the transcript, not a chat bubble: the turns before
+    // it are still on disk and still readable, this only says the model was
+    // sent a summary of them.
+    const wrap = el('div', 'compact-note');
+    wrap.textContent = m.content;
+    els.messages.appendChild(wrap);
+    return wrap;
+  }
+
   return renderAssistantTurn(m);
 }
 
@@ -1318,7 +1339,7 @@ function buildSystemPrompt(page, extra = {}) {
         '- For hover-only menus, call hover, wait, then snapshot again.',
         '- If progress needs the user to act in the browser (CAPTCHA, 2FA, a permission prompt, or another step you cannot safely complete), call request_user_action with the exact manual step. Wait for the user to confirm before continuing, then verify the result. Do not try to bypass the step.',
         '- Read the page with snapshot/read_page/extract. Call screenshot only when text cannot tell you what you need (canvas, charts, CAPTCHA, layout damage, what a click did) — a screenshot costs a lot more context than the same information as text, and each step re-sends it.',
-        `- Reply in the language the user writes in (default Vietnamese). You have at most ${state.settings.maxSteps} tool calls.`,
+        `- Reply in the language the user writes in (default English). You have at most ${state.settings.maxSteps} tool calls.`,
         '- When the task is complete, call finish with a short report.',
         '- The user may send a correction while you are working; it arrives as a user turn starting with [STEER — ]. Treat it as new instructions for the task in progress: adapt immediately, keep progress that is still valid, and do not restart from scratch.',
       ].join('\n')
@@ -1351,15 +1372,54 @@ function compactHistory(apiMessages, keepLast = 6) {
   });
 }
 
+/** Silence allowed between chunks, from the setting. 0 disables the timer. */
+function requestTimeoutMs() {
+  const sec = Number(state.settings.requestTimeoutSec);
+  return Number.isFinite(sec) && sec >= 0 ? sec * 1000 : DEFAULT_TIMEOUT_MS;
+}
+
+/** Persist a compaction marker and put it in the transcript. The row is written
+ *  with `compacted` so reloads draw it the same way and toApiMessages() skips
+ *  it when rebuilding the next request. `summary` rides on the row so the next
+ *  turn can reuse the text instead of paying for a second summarizer call. */
+async function appendCompactedNotice(note, { detail = '', summary = '' } = {}) {
+  const content = detail ? `${note}\n${t('compactNoticeDetail').replace('{err}', detail.slice(0, 200))}` : note;
+  try {
+    const row = state.conversationId
+      ? await db.addMessage(state.conversationId, { role: 'assistant', content, compacted: true, summary })
+      : null;
+    if (row) appendNewTranscriptMessage(row);
+    else toast(note);
+    return row;
+  } catch {
+    toast(note);
+    return null;
+  }
+}
+
 function toApiMessages(systemPrompt, { images = true } = {}) {
   const out = [{ role: 'system', content: systemPrompt }];
-  for (const m of state.messages) {
+  // Find the newest compaction marker that carries a summary. Everything before
+  // it was already folded into that summary for the model (the rows stay in the
+  // transcript for the reader), so only the summary and the turns after it are
+  // sent. A marker without text — a fallback digest lost to an old row — is
+  // treated as absent, so nothing is silently dropped.
+  let cut = -1;
+  state.messages.forEach((m, i) => {
+    if (m.compacted && String(m.summary || '').trim()) cut = i;
+  });
+  state.messages.forEach((m, i) => {
+    if (m.compacted) {
+      if (i === cut) out.push(summaryMessage(m.summary));
+      return;
+    }
+    if (i < cut) return;
     if (m.role === 'user') {
       out.push({ role: 'user', content: userContent(m, images) });
     } else if (m.role === 'assistant' && m.content && !m.error) {
       out.push({ role: 'assistant', content: m.content });
     }
-  }
+  });
   return out;
 }
 
@@ -1693,20 +1753,72 @@ async function runAssistant(page, searchFallbackBudget = { ready: false, offered
   els.pageHint.textContent = '';
   const signal = state.controller.signal;
 
-  // Memory is read once per run, not per turn: notes and skills do not change
-  // while the agent works, and re-reading them every turn would put a database
-  // round-trip inside the streaming loop.
-  const memoryCtx = await collectMemory(page, state.messages);
-  const system = buildSystemPrompt(page, memoryCtx);
-  const tools = toolsFor(state.settings);
-  // Some models on the gateway refuse image parts outright. Remember that for
-  // the rest of this run so every later turn degrades the same honest way.
-  let visionOk = true;
-  let apiMessages = toApiMessages(system);
-  let steps = 0;
+  // Everything from here on is inside the try, including the setup below.
+  // `streaming` is already true, and an error thrown outside the try would skip
+  // the finally that clears it: the panel would refuse every later send as a
+  // steer of a run that no longer exists.
   let lastNode = null;
-
+  let autoCompactFailures = 0;
   try {
+    // Memory is read once per run, not per turn: notes and skills do not change
+    // while the agent works, and re-reading them every turn would put a database
+    // round-trip inside the streaming loop.
+    const memoryCtx = await collectMemory(page, state.messages);
+    const system = buildSystemPrompt(page, memoryCtx);
+    const tools = toolsFor(state.settings);
+    // Some models on the gateway refuse image parts outright. Remember that for
+    // the rest of this run so every later turn degrades the same honest way.
+    let visionOk = true;
+    let apiMessages = toApiMessages(system);
+    let steps = 0;
+
+    /**
+     * Keep the request inside the model's window. The stored transcript is left
+     * alone; only the array sent to the API is rebuilt, older turns replaced by
+     * a summary and the most recent ones kept verbatim (lib/history.js).
+     *
+     * Returns the array to send. When the summarizer call fails the older turns
+     * are still folded, with a deterministic digest — less readable, but the
+     * turn still goes out instead of failing.
+     */
+    const budgetedMessages = async ({ force = false } = {}) => {
+      const budget = Number(state.settings.maxContextTokens) || DEFAULT_CONTEXT_TOKENS;
+      if (!force && estimateTokens(apiMessages) <= budget) return apiMessages;
+      const split = splitHistory(apiMessages, KEEP_RECENT_TURNS);
+      // Nothing left to fold: either the history is short enough that the
+      // estimate is already the truth, or the recent turns alone are bigger
+      // than the budget. Sending the same array again cannot help, and the
+      // caller retries at most once, so say so instead of looping.
+      if (!split.older.length) return apiMessages;
+      let summary = '';
+      let summarizerError = '';
+      try {
+        const res = await streamChat({
+          baseUrl: state.settings.baseUrl,
+          apiKey: state.settings.apiKey,
+          model: state.settings.model,
+          temperature: 0,
+          timeoutMs: requestTimeoutMs(),
+          messages: [
+            { role: 'system', content: SUMMARY_SYSTEM },
+            { role: 'user', content: digestOlder(split.older) },
+          ],
+          extraBody: { max_tokens: 900 },
+          signal,
+        });
+        summary = String(res?.content || '').trim();
+        if (!summary) summarizerError = 'empty summary';
+      } catch (e) {
+        if (signal.aborted) throw e;
+        summarizerError = String(e?.message || e);
+      }
+      apiMessages = rebuildHistory(split, summary || fallbackDigest(split.older));
+      const note = (summary ? t('compactNotice') : t('compactNoticeFallback'))
+        .replace('{n}', String(split.older.length));
+      await appendCompactedNotice(note, { detail: summary ? '' : summarizerError, summary: summary || fallbackDigest(split.older) });
+      return apiMessages;
+    };
+
     while (!signal.aborted) {
       // A steer typed during the previous turn lands here, before the model
       // speaks again — so the running task bends instead of being killed.
@@ -1733,6 +1845,7 @@ async function runAssistant(page, searchFallbackBudget = { ready: false, offered
           messages: apiMessages,
           tools: [...tools, ...fallback],
           signal,
+          timeoutMs: requestTimeoutMs(),
           onDelta: (evt) => {
             if (node.__typing) {
               node.__typing.remove();
@@ -1759,25 +1872,40 @@ async function runAssistant(page, searchFallbackBudget = { ready: false, offered
 
       let result;
       try {
+        apiMessages = await budgetedMessages();
         result = await sendTurn();
       } catch (e) {
-        if (!(e instanceof VisionUnsupportedError) || !visionOk) throw e;
-        // This model cannot read images. Say so once and keep the run alive.
-        //
-        // Rebuilding the turn from toApiMessages() is right early in a run, but
-        // mid-run it would throw away every tool call and result collected so
-        // far — the model would lose the thread and start over. When tool
-        // results exist, strip the image parts in place instead.
-        visionOk = false;
-        apiMessages = stripImages(apiMessages);
-        toast(t('visionUnsupported').replace('{model}', state.settings.model));
-        result = await sendTurn();
+        if (e instanceof VisionUnsupportedError && visionOk) {
+          // This model cannot read images. Say so once and keep the run alive.
+          //
+          // Rebuilding the turn from toApiMessages() is right early in a run,
+          // but mid-run it would throw away every tool call and result collected
+          // so far — the model would lose the thread and start over. When tool
+          // results exist, strip the image parts in place instead.
+          visionOk = false;
+          apiMessages = stripImages(apiMessages);
+          toast(t('visionUnsupported').replace('{model}', state.settings.model));
+          result = await sendTurn();
+        } else if (isContextOverflowError(e) && autoCompactFailures < 2) {
+          // The request did not fit the window even after budgeting (a gateway
+          // with a smaller window than the configured budget, or one that replies
+          // with an HTTP error instead of a stream). Compact hard and try once
+          // more; a second failure is a real error and goes to the catch below.
+          autoCompactFailures += 1;
+          apiMessages = await budgetedMessages({ force: true });
+          result = await sendTurn();
+        } else {
+          throw e;
+        }
       }
 
       if (node.__typing) {
         node.__typing.remove();
         node.__typing = null;
       }
+      // The turn went through: the overflow retries count restarts, so a long
+      // session can compact again later instead of being limited to two for good.
+      autoCompactFailures = 0;
       if (!reasoning && result.reasoning) {
         reasoning = result.reasoning;
         if (!node.__reasoning) {
@@ -1803,9 +1931,20 @@ async function runAssistant(page, searchFallbackBudget = { ready: false, offered
         });
         completeTranscriptRow(row, node);
         node.dataset.id = row.id;
+      } else if (!result.toolCalls.length && !reasoning) {
+        // The stream ended with nothing usable: an empty completion, a gateway
+        // that only sent a finish_reason, or a content filter. Removing the
+        // bubble is what made a long conversation look frozen — the send had
+        // happened and no answer or error ever appeared. Say what came back.
+        const why = result.finishReason ? ` (finish_reason: ${result.finishReason})` : '';
+        node.__typing?.remove();
+        node.__typing = null;
+        node.__body.innerHTML = '';
+        node.__body.append(el('div', 'error-box', `${t('emptyReply')}${why}`));
+        completeTranscriptRow(null, node);
+        await db.addMessage(state.conversationId, { role: 'assistant', content: `${t('emptyReply')}${why}`, error: true });
       } else {
         completeTranscriptRow(null, node);
-        if (!result.toolCalls.length && !reasoning) node.remove();
       }
 
       if (!result.toolCalls.length) {
@@ -2068,7 +2207,10 @@ async function runAssistant(page, searchFallbackBudget = { ready: false, offered
     const text = aborted
       ? t('stopRequested')
       : e?.status === 401
-        ? `${t('errorTitle')}: 401 Unauthorized.\n${t('noApiKey')}`        : `${t('errorTitle')}: ${e?.message || e}${e?.body ? `\n${String(e.body).slice(0, 600)}` : ''}`;
+        ? `${t('errorTitle')}: 401 Unauthorized.\n${t('noApiKey')}`
+        : isContextOverflowError(e)
+          ? `${t('errorTitle')}: ${t('contextOverflow')}\n${String(e?.body || e?.message || '').slice(0, 400)}`
+          : `${t('errorTitle')}: ${e?.message || e}${e?.body ? `\n${String(e.body).slice(0, 600)}` : ''}`;
     if (lastNode?.__body) {
       lastNode.__typing?.remove();
       lastNode.__typing = null;

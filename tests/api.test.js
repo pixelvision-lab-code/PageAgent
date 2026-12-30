@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ApiError, VisionUnsupportedError, listModels, streamChat } from '../lib/api.js';
+import { ApiError, VisionUnsupportedError, isContextOverflowError, listModels, streamChat } from '../lib/api.js';
 
 const originalFetch = globalThis.fetch;
 const setFetch = (fn) => { globalThis.fetch = fn; };
@@ -75,6 +75,88 @@ test('streamChat returns a clear error when the endpoint omits an SSE body', asy
       streamChat({ baseUrl: 'https://api.example.test/v1', apiKey: 'test', model: 'm', messages: [] }),
       (error) => error instanceof ApiError && /No response body/.test(error.message),
     );
+  } finally { resetFetch(); }
+});
+
+test('streamChat throws a streamed error frame instead of returning empty content', async () => {
+  const body = 'data: {"error":{"message":"This model\'s maximum context length is 65536 tokens","code":"context_length_exceeded"}}\n\ndata: [DONE]\n\n';
+  setFetch(async () => new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }));
+  try {
+    await assert.rejects(
+      streamChat({ baseUrl: 'https://api.example.test/v1', apiKey: 'test', model: 'm', messages: [] }),
+      (error) => {
+        assert.ok(error instanceof ApiError);
+        assert.match(error.message, /maximum context length/);
+        assert.equal(isContextOverflowError(error), true);
+        return true;
+      },
+    );
+  } finally { resetFetch(); }
+});
+
+test('streamChat keeps an answer that arrives alongside a warning-shaped error frame', async () => {
+  const body =
+    'data: {"error":{"message":"rate limit notice"}}\n\n' +
+    'data: {"choices":[{"delta":{"content":"real answer"}}]}\n\n' +
+    'data: [DONE]\n\n';
+  setFetch(async () => new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }));
+  try {
+    const result = await streamChat({ baseUrl: 'https://api.example.test/v1', apiKey: 'test', model: 'm', messages: [] });
+    assert.equal(result.content, 'real answer');
+  } finally { resetFetch(); }
+});
+
+test('isContextOverflowError recognises the wordings gateways use', () => {
+  const yes = [
+    { message: 'context_length_exceeded' },
+    { body: 'This model\'s maximum context length is 4096 tokens' },
+    { message: 'API error 400', body: 'prompt is too long: 200000 tokens > 128000 maximum' },
+    { message: 'reduce the length of the messages' },
+  ];
+  const no = [
+    { message: 'API error 401' },
+    { message: 'This model does not accept images' },
+    new Error('network down'),
+  ];
+  for (const e of yes) assert.equal(isContextOverflowError(e), true, JSON.stringify(e));
+  for (const e of no) assert.equal(isContextOverflowError(e), false, JSON.stringify(e));
+});
+
+test('streamChat abandons a silent stream after timeoutMs and does not report it as a stop', async () => {
+  // A body that never yields: the read() promise stays pending forever.
+  setFetch(async () => new Response(new ReadableStream({ start() {} }), { headers: { 'Content-Type': 'text/event-stream' } }));
+  try {
+    await assert.rejects(
+      streamChat({ baseUrl: 'https://api.example.test/v1', apiKey: 'test', model: 'm', messages: [], timeoutMs: 60 }),
+      (error) => {
+        assert.ok(error instanceof ApiError);
+        assert.equal(error.name, 'ApiError');
+        assert.equal(error.status, 0);
+        assert.match(error.message, /stopped sending data/);
+        return true;
+      },
+    );
+  } finally { resetFetch(); }
+});
+
+test('streamChat resets the silence timer while chunks keep arriving', async () => {
+  // Chunks every 40ms for ~200ms, with a timeout of 120ms: a timer armed once
+  // would fire, a timer reset per chunk does not.
+  setFetch(async () => {
+    const enc = new TextEncoder();
+    let i = 0;
+    return new Response(new ReadableStream({
+      async pull(controller) {
+        if (i === 5) { controller.close(); return; }
+        i += 1;
+        await new Promise((r) => setTimeout(r, 40));
+        controller.enqueue(enc.encode(`data: {"choices":[{"delta":{"content":"${i}"}}]}\n\n`));
+      },
+    }), { headers: { 'Content-Type': 'text/event-stream' } });
+  });
+  try {
+    const result = await streamChat({ baseUrl: 'https://api.example.test/v1', apiKey: 'test', model: 'm', messages: [], timeoutMs: 120 });
+    assert.equal(result.content, '12345');
   } finally { resetFetch(); }
 });
 

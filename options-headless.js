@@ -15,16 +15,16 @@ let poll = null;
 function applyStrings() {
   document.querySelectorAll('[data-i18n]').forEach((node) => (node.textContent = t(node.dataset.i18n)));
   document.querySelectorAll('[data-i18n-placeholder]').forEach((node) => (node.placeholder = t(node.dataset.i18nPlaceholder)));
-  document.documentElement.lang = document.querySelector('input[name="language"]:checked')?.value || 'vi';
+  document.documentElement.lang = document.querySelector('input[name="language"]:checked')?.value || 'en';
 }
 
 chrome.storage.local.get('settings').then(({ settings }) => {
-  setLanguage(settings?.language || 'vi');
+  setLanguage(settings?.language || 'en');
   applyStrings();
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !changes.settings) return;
-  setLanguage(changes.settings.newValue?.language || 'vi');
+  setLanguage(changes.settings.newValue?.language || 'en');
   applyStrings();
 });
 

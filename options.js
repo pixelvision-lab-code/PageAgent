@@ -15,6 +15,8 @@ const fields = {
   temperature: $('temperature'),
   maxSteps: $('maxSteps'),
   maxPageChars: $('maxPageChars'),
+  maxContextTokens: $('maxContextTokens'),
+  requestTimeoutSec: $('requestTimeoutSec'),
   messagesPerPage: $('messagesPerPage'),
   conversationsPerPage: $('conversationsPerPage'),
   systemPrompt: $('systemPrompt'),
@@ -37,7 +39,7 @@ function applyStrings() {
   document.querySelectorAll('[data-i18n]').forEach((n) => (n.textContent = t(n.dataset.i18n)));
   document.querySelectorAll('[data-i18n-placeholder]').forEach((n) => (n.placeholder = t(n.dataset.i18nPlaceholder)));
   $('toggle-key').textContent = $('apiKey').type === 'password' ? t('show') : t('hide');
-  document.documentElement.lang = settings?.language || 'vi';
+  document.documentElement.lang = settings?.language || 'en';
 }
 
 function fillForm() {
@@ -47,6 +49,8 @@ function fillForm() {
   $('temperature-out').value = Number(settings.temperature).toFixed(1);
   fields.maxSteps.value = settings.maxSteps;
   fields.maxPageChars.value = settings.maxPageChars;
+  fields.maxContextTokens.value = settings.maxContextTokens;
+  fields.requestTimeoutSec.value = settings.requestTimeoutSec;
   fields.messagesPerPage.value = settings.messagesPerPage;
   fields.conversationsPerPage.value = settings.conversationsPerPage;
   fields.systemPrompt.value = settings.systemPrompt || '';
@@ -122,7 +126,7 @@ async function persist() {
 }
 
 function collect() {
-  const lang = document.querySelector('input[name="language"]:checked')?.value || 'vi';
+  const lang = document.querySelector('input[name="language"]:checked')?.value || 'en';
   const patch = {
     // Empty stays empty; DEFAULTS.baseUrl is empty too, so there is nothing to
     // fall back to and a blank field must not be silently replaced.
@@ -133,6 +137,13 @@ function collect() {
     temperature: Number(fields.temperature.value),
     maxSteps: clampLimit('maxSteps', fields.maxSteps.value),
     maxPageChars: clampLimit('maxPageChars', fields.maxPageChars.value),
+    maxContextTokens: clampLimit('maxContextTokens', fields.maxContextTokens.value),
+    // 0 is a legitimate value here (timeout off), and clampLimit() treats a
+    // non-positive number as "unset", so this one is clamped directly.
+    requestTimeoutSec: (() => {
+      const v = Number(fields.requestTimeoutSec.value);
+      return Number.isFinite(v) ? clamp(Math.round(v), LIMITS.requestTimeoutSec.min, LIMITS.requestTimeoutSec.max) : DEFAULTS.requestTimeoutSec;
+    })(),
     messagesPerPage: clampLimit('messagesPerPage', fields.messagesPerPage.value),
     conversationsPerPage: clampLimit('conversationsPerPage', fields.conversationsPerPage.value),
     systemPrompt: fields.systemPrompt.value,
@@ -293,9 +304,18 @@ function bind() {
     $('temperature-out').value = Number(fields.temperature.value).toFixed(1);
     scheduleSave();
   });
-  for (const key of ['maxSteps', 'maxPageChars', 'messagesPerPage', 'conversationsPerPage']) {
+  for (const key of ['maxSteps', 'maxPageChars', 'maxContextTokens', 'requestTimeoutSec', 'messagesPerPage', 'conversationsPerPage']) {
     fields[key].addEventListener('change', () => {
-      fields[key].value = clampLimit(key, fields[key].value);
+      // requestTimeoutSec accepts 0; clampLimit would replace it with the
+      // default, so that one is normalised by hand.
+      if (key === 'requestTimeoutSec') {
+        const v = Number(fields[key].value);
+        fields[key].value = Number.isFinite(v)
+          ? clamp(Math.round(v), LIMITS.requestTimeoutSec.min, LIMITS.requestTimeoutSec.max)
+          : DEFAULTS.requestTimeoutSec;
+      } else {
+        fields[key].value = clampLimit(key, fields[key].value);
+      }
       persist();
     });
   }

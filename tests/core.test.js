@@ -181,6 +181,8 @@ test('settings load defaults, clamp values, persist patches and normalize storag
   const read = await settings.getRawSettings();
   assert.equal(read.maxSteps, 10000);
   assert.equal(read.maxPageChars, settings.DEFAULTS.maxPageChars);
+  assert.equal(read.maxContextTokens, settings.DEFAULTS.maxContextTokens);
+  assert.equal(read.requestTimeoutSec, settings.DEFAULTS.requestTimeoutSec);
   assert.equal(read.openRouterSearchFallback, true);
   assert.equal('allowEval' in read, false);
   const saved = await settings.saveSettings({ language: 'en', openRouterSearchFallback: false });
@@ -192,6 +194,15 @@ test('settings load defaults, clamp values, persist patches and normalize storag
   for (const listener of listeners) listener({ settings: { newValue: { maxSteps: 1, maxPageChars: 1000001 } } }, 'local');
   assert.equal(changed.value.maxSteps, settings.LIMITS.maxSteps.min);
   assert.equal(changed.value.maxPageChars, settings.LIMITS.maxPageChars.max);
+  // Missing in the stored value -> default; out of range -> clamped.
+  assert.equal(changed.value.maxContextTokens, settings.DEFAULTS.maxContextTokens);
+  assert.equal(changed.value.requestTimeoutSec, settings.DEFAULTS.requestTimeoutSec);
+  for (const listener of listeners) listener({ settings: { newValue: { maxContextTokens: 10, requestTimeoutSec: 9999 } } }, 'local');
+  assert.equal(changed.value.maxContextTokens, settings.LIMITS.maxContextTokens.min);
+  assert.equal(changed.value.requestTimeoutSec, settings.LIMITS.requestTimeoutSec.max);
+  // 0 is a valid timeout (off) and must survive the clamp as 0, not become the default.
+  for (const listener of listeners) listener({ settings: { newValue: { requestTimeoutSec: 0 } } }, 'local');
+  assert.equal(changed.value.requestTimeoutSec, 0);
   assert.equal(listeners.size, 1);
   unsubscribe();
   assert.equal(listeners.size, 0);

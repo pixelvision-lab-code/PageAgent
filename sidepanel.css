@@ -539,6 +539,21 @@ button { font-family: inherit; cursor: pointer; }
   overflow-wrap: anywhere;
 }
 
+/* The model was sent a summary of older turns instead of all of them. */
+.compact-note {
+  align-self: center;
+  max-width: 92%;
+  margin: 2px 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px dashed var(--border);
+  background: var(--bg-soft);
+  color: var(--text-faint);
+  font-size: 11px;
+  text-align: center;
+  white-space: pre-wrap;
+}
+
 /* ---------------- empty state ---------------- */
 
 .empty {

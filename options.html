@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -82,8 +82,8 @@
         <div class="field">
           <span data-i18n="language">Language</span>
           <div class="seg">
-            <label><input type="radio" name="language" value="vi" /> Tiếng Việt</label>
             <label><input type="radio" name="language" value="en" /> English</label>
+            <label><input type="radio" name="language" value="vi" /> Tiếng Việt</label>
           </div>
         </div>
 
@@ -129,7 +129,19 @@
         <label class="field">
           <span data-i18n="messagesPerPage">Messages drawn per page</span>
           <input id="messagesPerPage" type="number" min="10" max="500" step="10" />
-          <small data-i18n="messagesPerPageHint">Default 60. Older messages load on demand; the whole conversation is still sent to the model.</small>
+          <small data-i18n="messagesPerPageHint">Default 60. Only one numbered page is drawn at a time. The model still gets the whole conversation, compacted once it outgrows the threshold below.</small>
+        </label>
+
+        <label class="field">
+          <span data-i18n="maxContextTokens">Context compaction threshold (tokens)</span>
+          <input id="maxContextTokens" type="number" min="4000" max="1000000" step="1000" />
+          <small data-i18n="maxContextTokensHint">Default 48000. When the conversation reaches this size, older turns are replaced by a summary for the model; your transcript is kept.</small>
+        </label>
+
+        <label class="field">
+          <span data-i18n="requestTimeoutSec">Request timeout (seconds)</span>
+          <input id="requestTimeoutSec" type="number" min="0" max="600" step="5" />
+          <small data-i18n="requestTimeoutSecHint">Default 90. Silences longer than this abandon the request. 0 turns the timeout off.</small>
         </label>
 
         <label class="field">
