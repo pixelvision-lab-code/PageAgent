@@ -722,6 +722,19 @@ function el(tag, cls, text) {
   return n;
 }
 
+/** Is this a complete JSON object, i.e. safe to replay as tool arguments?
+ *  A value cut off by an output cap fails JSON.parse, and sending it back to
+ *  the provider makes the next request unreliable. */
+function isJsonObject(text) {
+  if (!text) return true;
+  try {
+    const v = JSON.parse(text);
+    return v !== null && typeof v === 'object' && !Array.isArray(v);
+  } catch {
+    return false;
+  }
+}
+
 /** What the user sent alongside the text, as it was at send time. */
 function attachmentsNode(atts) {
   const box = el('div', 'bubble-atts');
@@ -1258,7 +1271,14 @@ async function collectMemory(page, messages) {
     const picked = memoryModule.skillsFor(skills, origin, lastUser?.content || '');
     const pinned = new Set(state.settings.pinnedSkills || []);
     for (const k of skills) {
-      if (pinned.has(k.id) && !picked.some((x) => x.id === k.id)) picked.push({ ...k, body: k.body || ' ' });
+      // Pin raises a skill's priority, it does not widen its scope: a pinned
+      // skill scoped to one site must not be injected on every other site.
+      // Without the origin test list_skills would also disagree with <skills>,
+      // since the tool filters by origin but the prompt did not.
+      const list = Array.isArray(k.origins) ? k.origins : [];
+      if (!pinned.has(k.id) || picked.some((x) => x.id === k.id)) continue;
+      if (list.length && !memoryModule.anyOriginMatches(list, origin)) continue;
+      picked.push({ ...k, body: k.body || ' ' });
     }
     out.skills = picked;
   } catch {}
@@ -1982,7 +2002,11 @@ async function runAssistant(page, searchFallbackBudget = { ready: false, offered
           tool_calls: result.toolCalls.map((tc) => ({
             id: tc.id,
             type: 'function',
-            function: { name: tc.function.name, arguments: tc.function.arguments },
+            // Truncated arguments are replaced with `{}` before they go back
+            // into the history: some providers reject the whole request on an
+            // unparsable argument, and replaying broken JSON teaches the model
+            // to repeat it. The tool result below explains what happened.
+            function: { name: tc.function.name, arguments: isJsonObject(tc.function.arguments) ? tc.function.arguments : '{}' },
           })),
         },
       ];
@@ -1993,39 +2017,53 @@ async function runAssistant(page, searchFallbackBudget = { ready: false, offered
         steps += 1;
 
         let args = {};
+        // A cap that cuts the answer mid-tool-call leaves arguments that do not
+        // parse (measured on deepseek: finish_reason "length", truncated JSON).
+        // Running the tool with `{}` used to be the worst outcome — a click
+        // with no ref, a navigate with no url — so the call is refused and the
+        // model is told why, which lets it retry with a shorter argument.
+        let argsBroken = false;
         try {
           args = tc.function.arguments ? JSON.parse(tc.function.arguments) : {};
         } catch {
           args = {};
+          argsBroken = true;
         }
         const live = addToolCallLive(node, { name: tc.function.name, args });
         follow.tick();
 
         let toolResult;
         state.usedTabIds.add(state.targetTabId);
-        const navigationError = navigationGuard.before(tc.function.name, args);
-        if (navigationError) {
-          toolResult = navigationError;
+        if (argsBroken) {
+          toolResult = {
+            ok: false,
+            error: `The arguments for ${tc.function.name} were cut off before they were valid JSON${isTruncatedByLength(result.finishReason) ? ' (the reply hit the output token cap)' : ''}. Nothing was run. Retry with a smaller argument — write a long text in parts, or use save_artifact.`,
+          };
         } else {
-          try {
-            toolResult = await executeTool(tc.function.name, args, {
-              tabId: state.targetTabId,
-              settings: state.settings,
-              conversationId: state.conversationId,
-              allowUserAction: true,
-              // The panel is where the user sees what the agent kept, so a
-              // memory write made mid-run lands as a toast — otherwise it is
-              // only discoverable later in Settings.
-              onNoteSaved: (row) => toast(t('noteSavedToast').replace('{host}', hostOf(row.origin))),
-              onSkillSaved: (row) => toast(t('skillSavedToast').replace('{name}', row.name)),
-              onSkillDeleted: (row) => toast(t('skillDeletedToast').replace('{name}', row.name)),
-              setTargetTab: (id) => {
-                state.targetTabId = id;
-                state.usedTabIds.add(id);
-              },
-            });
-          } catch (e) {
-            toolResult = { ok: false, error: String(e?.message || e) };
+          const navigationError = navigationGuard.before(tc.function.name, args);
+          if (navigationError) {
+            toolResult = navigationError;
+          } else {
+            try {
+              toolResult = await executeTool(tc.function.name, args, {
+                tabId: state.targetTabId,
+                settings: state.settings,
+                conversationId: state.conversationId,
+                allowUserAction: true,
+                // The panel is where the user sees what the agent kept, so a
+                // memory write made mid-run lands as a toast — otherwise it is
+                // only discoverable later in Settings.
+                onNoteSaved: (row) => toast(t('noteSavedToast').replace('{host}', hostOf(row.origin))),
+                onSkillSaved: (row) => toast(t('skillSavedToast').replace('{name}', row.name)),
+                onSkillDeleted: (row) => toast(t('skillDeletedToast').replace('{name}', row.name)),
+                setTargetTab: (id) => {
+                  state.targetTabId = id;
+                  state.usedTabIds.add(id);
+                },
+              });
+            } catch (e) {
+              toolResult = { ok: false, error: String(e?.message || e) };
+            }
           }
         }
         if (

@@ -3,7 +3,7 @@ import { listModels, streamChat } from './lib/api.js';
 import { LEVELS as REASONING_LEVELS, normaliseLevel as normaliseReasoning } from './lib/reasoning.js';
 import { t, setLanguage } from './lib/i18n.js';
 import * as db from './lib/db.js';
-import { prepareNote, secretReason } from './lib/memory.js';
+import { prepareNote, prepareSkill, MAX_NOTES_PER_ORIGIN } from './lib/memory.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -175,8 +175,11 @@ function parseOrigins(text) {
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean)
-    .map((l) => (/^[a-z][a-z0-9+.-]*:\/\//i.test(l) ? l : `https://${l}`))
-    .map((l) => l.replace(/\/+$/, ''));
+    // `*` means "every site" for a policy. It used to be rewritten to
+    // https://* by the two maps below, which no origin ever matches — the same
+    // dead-wildcard bug skills had.
+    .map((l) => (l === '*' ? '*' : /^[a-z][a-z0-9+.-]*:\/\//i.test(l) ? l : `https://${l}`))
+    .map((l) => (l === '*' ? '*' : l.replace(/\/+$/, '')));
 }
 
 /** Clamp one of the bounded numeric settings against LIMITS, falling back to
@@ -514,7 +517,7 @@ function loadSkillIntoForm(k) {
   if (form) form.open = true;
   const common = !(Array.isArray(k.origins) && k.origins.length);
   document.querySelector(`input[name="skill-scope"][value="${common ? 'common' : 'sites'}"]`).checked = true;
-  $('skill-origins-field').hidden = common;
+  $('skill-origins-field').classList.toggle('hidden', common);
   $('skill-name').value = k.name || '';
   $('skill-origins').value = (k.origins || []).join('\n');
   $('skill-triggers').value = (k.triggers || []).join(', ');
@@ -540,34 +543,58 @@ const el = (tag, cls, text) => {
  *  credential or an origin-wide command past the user. */
 function validateSkill(data) {
   if (!data || typeof data !== 'object') throw new Error('Not a skill file.');
-  const name = String(data.name || '').trim();
-  const body = String(data.body || '').trim();
-  if (!name) throw new Error('Missing "name".');
-  if (!body) throw new Error('Missing "body".');
-  if (body.length > 20000) throw new Error('"body" is longer than 20 000 characters.');
-  const why = secretReason(body);
-  if (why) throw new Error(`Refusing this skill: ${why}. Skills describe steps, never credentials.`);
-  const origins = (Array.isArray(data.origins) ? data.origins : [])
-    .map((o) => String(o).trim())
-    .filter(Boolean)
-    .map((o) => (/^[a-z][a-z0-9+.-]*:\/\//i.test(o) ? o : `https://${o}`))
-    .map((o) => o.replace(/\/+$/, ''));
-  const triggers = (Array.isArray(data.triggers) ? data.triggers : [])
-    .map((t) => String(t).trim())
-    .filter(Boolean)
-    .slice(0, 20);
-  return { name: name.slice(0, 80), body, origins, triggers };
+  // One validation path for all three writers (import, this form, the agent):
+  // a rule that only guards one of them is a rule that can be walked around.
+  const prep = prepareSkill(data);
+  if (!prep.ok) throw new Error(prep.error);
+  return prep.skill;
 }
 
 function bindMemory() {
+  // The note form: the same prepareNote() the agent's save_site_note tool uses,
+  // so a note typed here and a note proposed by the agent obey one rule set.
+  $('btn-note-save').onclick = async () => {
+    const status = $('note-status');
+    status.classList.remove('err');
+    status.textContent = '';
+    try {
+      const raw = $('note-origin').value.trim();
+      const prep = prepareNote({
+        text: $('note-text').value,
+        origin: raw ? (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`) : '',
+      });
+      if (!prep.ok) throw new Error(prep.error);
+      const existing = await db.listSiteNotes(prep.origin);
+      if (existing.length >= MAX_NOTES_PER_ORIGIN) throw new Error(t('noteLimit').replace('{n}', String(MAX_NOTES_PER_ORIGIN)));
+      await db.saveSiteNote({ origin: prep.origin, text: prep.text, source: 'user' });
+      $('note-origin').value = '';
+      $('note-text').value = '';
+      status.textContent = t('saved');
+      await renderMemory();
+    } catch (e) {
+      status.classList.add('err');
+      status.textContent = `${t('noteSaveFailed')}: ${e?.message || e}`;
+    }
+  };
+
   $('btn-skill-import').onclick = async () => {
     const file = $('skill-file').files?.[0];
     if (!file) return;
     try {
-      const data = validateSkill(JSON.parse(await file.text()));
-      await db.saveSkill(data);
+      const raw = JSON.parse(await file.text());
+      // An export is a list; accept a single object too, since that is what
+      // hand-written files and older exports look like.
+      const items = Array.isArray(raw) ? raw : [raw];
+      const data = items.map((item) => validateSkill(item));
+      // Any agent-written entry stays labelled as such: importing is not
+      // authorship, and the badge exists to stop exactly that confusion.
+      const agent = data.filter((k) => k.source === 'agent').length;
+      for (const k of data) await db.saveSkill(k);
       $('skill-file').value = '';
       await renderMemory();
+      const status = $('skill-status');
+      status.classList.toggle('err', agent > 0);
+      status.textContent = agent > 0 ? t('skillImportAgentNote').replace('{n}', String(agent)) : '';
     } catch (e) {
       alert(`${t('skillImportFailed')}: ${e?.message || e}`);
     }
@@ -579,7 +606,7 @@ function bindMemory() {
   // being left blank.
   const scopeCommon = () => document.querySelector('input[name="skill-scope"]:checked')?.value !== 'sites';
   const syncScope = () => {
-    $('skill-origins-field').hidden = scopeCommon();
+    $('skill-origins-field').classList.toggle('hidden', scopeCommon());
   };
   document.querySelectorAll('input[name="skill-scope"]').forEach((r) => r.addEventListener('change', syncScope));
   syncScope();
@@ -633,7 +660,10 @@ function bindMemory() {
   $('btn-skill-export').onclick = async () => {
     const rows = await db.listSkills();
     if (!rows.length) return;
-    const payload = rows.map((k) => ({ name: k.name, origins: k.origins, triggers: k.triggers, body: k.body }));
+    // `source` is exported so a round trip cannot relabel an agent-written
+    // recipe as the user's. It is read back in import, where only the stricter
+    // label is honoured.
+    const payload = rows.map((k) => ({ name: k.name, origins: k.origins, triggers: k.triggers, body: k.body, source: k.source || 'user' }));
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -658,6 +688,14 @@ async function boot() {
   applyStrings();
   fillForm();
   await renderMemory();
+  // IndexedDB has no change event: without this the list only refreshed on
+  // reload, so a note or skill the agent saved mid-task looked lost.
+  db.onMemoryChanged(() => { renderMemory().catch(() => {}); });
+  // Same idea for a page that was already open while the panel wrote: coming
+  // back to this tab re-reads the list.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') renderMemory().catch(() => {});
+  });
   updateModelStatus();
   bindMemory();
   bind();

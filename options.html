@@ -230,7 +230,24 @@
 
         <div class="field">
           <span data-i18n="savedNotes">Saved notes</span>
+          <small data-i18n="savedNotesHint">A note is a fact about how a site behaves. Write them yourself here, or let the agent propose one — either way they appear in this list to edit or delete.</small>
           <div id="notes-list" class="mem-list"></div>
+          <details class="skill-new">
+            <summary data-i18n="newNote">New note</summary>
+            <label class="field">
+              <span data-i18n="noteOrigin">Site (origin)</span>
+              <input id="note-origin" type="text" spellcheck="false" placeholder="https://web.facebook.com" />
+              <small data-i18n="noteOriginHint">An origin covers its subdomains: facebook.com applies on web.facebook.com too.</small>
+            </label>
+            <label class="field">
+              <span data-i18n="noteText">What this site does</span>
+              <textarea id="note-text" rows="2" spellcheck="false" data-i18n-placeholder="noteTextPlaceholder" placeholder="The Settings panel does not close with Escape."></textarea>
+            </label>
+            <div class="row">
+              <button id="btn-note-save" class="btn primary" type="button" data-i18n="saveNote">Save note</button>
+              <span id="note-status" class="mem-empty"></span>
+            </div>
+          </details>
         </div>
 
         <div class="field">
@@ -257,7 +274,7 @@
             <span data-i18n="skillName">Name</span>
             <input id="skill-name" type="text" maxlength="80" data-i18n-placeholder="skillNamePlaceholder" placeholder="Print this invoice to PDF" />
           </label>
-          <label class="field" id="skill-origins-field" hidden>
+          <label class="field hidden" id="skill-origins-field">
             <span data-i18n="skillOrigins">Sites (one origin per line)</span>
             <textarea id="skill-origins" rows="2" spellcheck="false" placeholder="https://portal.example.com"></textarea>
             <small data-i18n="skillOriginsHint">An origin matches itself and its subdomains. A path is not used.</small>

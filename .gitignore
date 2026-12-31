@@ -5,3 +5,16 @@ dist/
 # means every future build is a different extension ID with empty storage;
 # committing it hands anyone with repo access the ability to sign a build.
 *.pem
+
+# Harness scratch output. The self-test and the real-model runs write their
+# reports here; they are per-run and contain nothing worth keeping.
+.agent*.json
+.agent*.err
+.gl*.json
+.gl*.err
+.check.json
+.check.err
+.r.json
+.r.err
+tools/e2e/last-loop.json
+

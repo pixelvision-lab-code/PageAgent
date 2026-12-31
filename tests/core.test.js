@@ -35,13 +35,21 @@ test('"No thinking" shortens the answer, not only the hidden reasoning', () => {
   const off = reasoningPrompt('off');
   assert.match(off, /Do not deliberate in the answer/);
   assert.match(off, /One or two sentences per tool step/);
-  // 2000: measured on deepseek-flash-latest, 1200 clipped a long report while
-  // a tool call needs ~22 tokens. The cap is a truncation guard, not a switch.
-  assert.equal(reasoningMaxTokens('off'), 2000);
+  // 4000: measured on deepseek-flash-latest, 1200 clipped a long report and a
+  // large tool argument was cut mid-JSON at 1000, so the call never ran. The
+  // cap is a truncation guard, not a switch.
+  assert.equal(reasoningMaxTokens('off'), 4000);
   assert.equal(reasoningMaxTokens('off', { off: 500 }), 500);
   // An unknown level behaves like the default (medium), not like off.
   assert.equal(reasoningPrompt('nonsense'), '');
   assert.equal(reasoningMaxTokens('nonsense'), undefined);
+  // A stored value that meant "off" in another spelling must not silently turn
+  // reasoning back on — that is the failure this alias table exists for.
+  for (const alias of ['OFF', ' Off ', 'none', 'no', 'false', 'disabled']) {
+    assert.equal(normaliseLevel(alias), 'off', alias);
+    assert.notEqual(reasoningPrompt(alias), '');
+    assert.equal(reasoningMaxTokens(alias), 4000);
+  }
 });
 
 test('a reply cut off by the output cap is flagged, not shown as complete', () => {
